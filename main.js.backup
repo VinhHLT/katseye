@@ -1,0 +1,484 @@
+// Ứng dụng chính
+
+let selectedNodes = [];
+let currentRoute = null;
+let isRaining = false;
+let isTrafficJam = false;
+let map, markersLayer, edgesLayer, routeLayer;
+let nodesData, edgesData, graphData;
+
+// Load Leaflet
+const leafletCSS = ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'];
+const leafletJS = ['https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'];
+
+function loadCSS(url) {
+  return new Promise((resolve, reject) => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = url;
+    link.onload = resolve;
+    link.onerror = reject;
+    document.head.appendChild(link);
+  });
+}
+
+function loadJS(url) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = url;
+    script.onload = resolve;
+    script.onerror = reject;
+    document.body.appendChild(script);
+  });
+}
+
+async function loadLeaflet() {
+  for (const url of leafletCSS) {
+    try { await loadCSS(url); break; } catch (e) { continue; }
+  }
+  for (const url of leafletJS) {
+    try { await loadJS(url); break; } catch (e) { continue; }
+  }
+}
+
+// Load dữ liệu
+async function loadData() {
+  console.log('Đang tải dữ liệu...');
+  const nodesResponse = await fetchWithTimeout(CONFIG.NODES_FILE);
+  const nodesJson = await nodesResponse.json();
+  nodesData = nodesJson.features;
+  console.log(`✓ Đã tải ${nodesData.length} nodes`);
+  
+  const edgesResponse = await fetchWithTimeout(CONFIG.EDGES_FILE);
+  const edgesJson = await edgesResponse.json();
+  edgesData = edgesJson.features;
+  console.log(`✓ Đã tải ${edgesData.length} edges`);
+  
+  graphData = buildGraph(nodesData, edgesData);
+  console.log(`✓ Đã xây dựng graph`);
+}
+
+// Khởi tạo bản đồ
+function initMap() {
+  map = L.map('map', {
+    zoomControl: false,
+    maxBounds: [CONFIG.DISTRICT_BOUNDS.sw, CONFIG.DISTRICT_BOUNDS.ne],
+    maxBoundsViscosity: 0.7
+  }).setView(CONFIG.MAP_CENTER, CONFIG.MAP_ZOOM);
+  
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+  
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  
+  edgesLayer = L.layerGroup().addTo(map);
+  markersLayer = L.layerGroup().addTo(map);
+  routeLayer = L.layerGroup().addTo(map);
+  
+  console.log('✓ Bản đồ đã khởi tạo');
+}
+
+// Vẽ edges
+function renderEdges(edges) {
+  edgesLayer.clearLayers();
+  edges.forEach(edge => {
+    const coords = edge.geometry.coordinates.map(c => [c[1], c[0]]);
+    const props = edge.properties;
+    
+    let color = CONFIG.COLORS.normal;
+    let weight = 3;
+    let opacity = 0.6;
+    
+    if (props.banned) {
+      color = CONFIG.COLORS.banned;
+      weight = 5;
+      opacity = 0.9;
+    } else if (props.flooded) {
+      color = CONFIG.COLORS.flooded;
+      weight = 4;
+      opacity = 0.8;
+    } else if (props.traffic >= 0.6) {
+      color = CONFIG.COLORS.traffic;
+      weight = 4;
+      opacity = 0.8;
+    } else if (props.oneway) {
+      color = CONFIG.COLORS.oneway;
+    }
+    
+    const polyline = L.polyline(coords, { color, weight, opacity });
+    polyline.bindPopup(`
+      <strong>Đường ${props.highway || 'N/A'}</strong><br>
+      Dài: ${props.length?.toFixed(0) || 'N/A'} m<br>
+      Traffic: ${((props.traffic || 0) * 100).toFixed(0)}%<br>
+      ${props.oneway ? '🔄 Một chiều' : '↔️ Hai chiều'}<br>
+      ${props.flooded ? '💧 Ngập nước' : ''}<br>
+      ${props.banned ? '🚫 Bị cấm' : ''}
+    `);
+    edgesLayer.addLayer(polyline);
+  });
+  console.log(`✓ Đã vẽ ${edges.length} edges`);
+}
+
+// Vẽ nodes
+function renderNodes(nodes, onNodeClick) {
+  markersLayer.clearLayers();
+  
+  const defaultIcon = L.icon({
+    iconUrl: CONFIG.MARKER_ICONS.default,
+    iconRetinaUrl: CONFIG.MARKER_ICONS.defaultRetina,
+    shadowUrl: CONFIG.MARKER_ICONS.shadow,
+    iconSize: [25, 41],
+    iconAnchor: [12, 41],
+    popupAnchor: [1, -28]
+  });
+  
+  const selectedIcon = L.icon({
+    iconUrl: CONFIG.MARKER_ICONS.selected,
+    shadowUrl: CONFIG.MARKER_ICONS.shadow,
+    iconSize: [25, 41],
+    iconAnchor: [12, 41],
+    popupAnchor: [1, -28]
+  });
+  
+  const step = Math.max(1, Math.floor(nodes.length / 200));
+  nodes.forEach((node, index) => {
+    if (index % step !== 0) return;
+    
+    // Kiểm tra xem node này có được chọn không
+    const isSelected = selectedNodes.some(n => n.properties.osmid === node.properties.osmid);
+    const icon = isSelected ? selectedIcon : defaultIcon;
+    
+    const coords = [node.properties.lat, node.properties.lon];
+    const marker = L.marker(coords, { icon: icon });
+    marker.bindPopup(`<strong>Node ${node.properties.osmid}</strong><br>Click để chọn`);
+    marker.on('click', () => { 
+      console.log('Clicked node:', node.properties.osmid);
+      if (onNodeClick) onNodeClick(node); 
+    });
+    markersLayer.addLayer(marker);
+  });
+  console.log(`✓ Đã vẽ ~${Math.ceil(nodes.length / step)} nodes`);
+}
+
+// Vẽ route
+function renderRoute(pathNodes, pathEdges) {
+  console.log('=== RENDER ROUTE ===');
+  console.log('routeLayer:', routeLayer);
+  console.log('map:', map);
+  console.log('pathNodes:', pathNodes);
+  console.log('pathEdges:', pathEdges);
+  
+  if (!routeLayer) {
+    console.error('❌ routeLayer is null!');
+    return;
+  }
+  
+  if (!map) {
+    console.error('❌ map is null!');
+    return;
+  }
+  
+  routeLayer.clearLayers();
+  console.log('✓ Cleared route layer');
+  
+  if (!pathNodes || pathNodes.length === 0) {
+    console.warn('⚠️ No path nodes to render');
+    return;
+  }
+  
+  console.log(`Rendering ${pathNodes.length} nodes and ${pathEdges?.length || 0} edges`);
+  
+  if (!pathEdges || pathEdges.length === 0) {
+    console.warn('No path edges to render');
+    // Vẽ đường thẳng giữa start và end nếu không có edges
+    const startNode = graphData.nodeMap.get(pathNodes[0]);
+    const endNode = graphData.nodeMap.get(pathNodes[pathNodes.length - 1]);
+    if (startNode && endNode) {
+      const coords = [
+        [startNode.properties.lat, startNode.properties.lon],
+        [endNode.properties.lat, endNode.properties.lon]
+      ];
+      const polyline = L.polyline(coords, { 
+        color: '#ff0000', 
+        weight: 6, 
+        opacity: 0.9,
+        dashArray: '10, 10'
+      });
+      routeLayer.addLayer(polyline);
+    }
+  } else {
+    // Vẽ từng edge
+    pathEdges.forEach((edge, idx) => {
+      console.log(`Drawing edge ${idx}:`, edge.geometry?.type, edge.geometry?.coordinates?.length);
+      const coords = edge.geometry.coordinates.map(c => [c[1], c[0]]);
+      const polyline = L.polyline(coords, { 
+        color: CONFIG.COLORS.route, 
+        weight: 6, 
+        opacity: 0.9 
+      });
+      polyline.bindPopup(`Edge ${idx + 1} of ${pathEdges.length}`);
+      routeLayer.addLayer(polyline);
+    });
+  }
+  
+  const selectedIcon = L.icon({
+    iconUrl: CONFIG.MARKER_ICONS.selected,
+    shadowUrl: CONFIG.MARKER_ICONS.shadow,
+    iconSize: [25, 41],
+    iconAnchor: [12, 41]
+  });
+  
+  const startNode = graphData.nodeMap.get(pathNodes[0]);
+  const endNode = graphData.nodeMap.get(pathNodes[pathNodes.length - 1]);
+  
+  if (startNode) {
+    const marker = L.marker([startNode.properties.lat, startNode.properties.lon], { icon: selectedIcon });
+    marker.bindPopup('🟢 Điểm bắt đầu');
+    routeLayer.addLayer(marker);
+  }
+  
+  if (endNode) {
+    const marker = L.marker([endNode.properties.lat, endNode.properties.lon], { icon: selectedIcon });
+    marker.bindPopup('🔴 Điểm kết thúc');
+    routeLayer.addLayer(marker);
+  }
+  
+  // Fit bounds
+  if (pathEdges && pathEdges.length > 0) {
+    const allCoords = pathEdges.flatMap(e => e.geometry.coordinates.map(c => [c[1], c[0]]));
+    if (allCoords.length > 0) {
+      map.fitBounds(allCoords, { padding: [50, 50] });
+    }
+  } else if (startNode && endNode) {
+    map.fitBounds([
+      [startNode.properties.lat, startNode.properties.lon],
+      [endNode.properties.lat, endNode.properties.lon]
+    ], { padding: [50, 50] });
+  }
+  
+  console.log(`✓ Đã vẽ route với ${pathNodes.length} nodes và ${pathEdges?.length || 0} edges`);
+}
+
+function clearRoute() {
+  routeLayer.clearLayers();
+}
+
+// Xử lý chọn node
+function handleNodeClick(node) {
+  const osmid = node.properties.osmid;
+  const index = selectedNodes.findIndex(n => n.properties.osmid === osmid);
+  
+  console.log('handleNodeClick:', osmid, 'current selected:', selectedNodes.map(n => n.properties.osmid));
+  
+  if (index >= 0) {
+    selectedNodes.splice(index, 1);
+  } else {
+    if (selectedNodes.length >= 2) {
+      selectedNodes.shift();
+    }
+    selectedNodes.push(node);
+  }
+  
+  console.log('After selection:', selectedNodes.map(n => n.properties.osmid));
+  
+  // Vẽ lại nodes để cập nhật icon
+  renderNodes(nodesData, handleNodeClick);
+  
+  updateUI();
+  
+// Tìm đường bằng A*
+function findRoute() {
+  if (selectedNodes.length !== 2) return;
+  
+  const startNode = selectedNodes[0];
+  const endNode = selectedNodes[1];
+  
+  console.log('=== BẮT ĐẦU TÌM ĐƯỜNG ===');
+  console.log('From node:', startNode.properties.osmid, 'at', [startNode.properties.lat, startNode.properties.lon]);
+  console.log('To node:', endNode.properties.osmid, 'at', [endNode.properties.lat, endNode.properties.lon]);
+  console.log('Graph size:', graphData.graph.size, 'nodes');
+  console.log('Start node exists in graph:', graphData.graph.has(startNode.properties.osmid));
+  console.log('End node exists in graph:', graphData.graph.has(endNode.properties.osmid));
+  
+  // Kiểm tra số neighbors
+  const startNeighbors = graphData.graph.get(startNode.properties.osmid);
+  const endNeighbors = graphData.graph.get(endNode.properties.osmid);
+  console.log('Start node neighbors:', startNeighbors?.length || 0);
+  console.log('End node neighbors:', endNeighbors?.length || 0);
+  
+  updateStatus('⏳ Đang tính đường bằng thuật toán A*...');
+  
+  const startTime = performance.now();
+  const result = astar(
+    startNode.properties.osmid,
+    endNode.properties.osmid,
+    graphData.graph,
+    graphData.nodeMap
+  );
+  const endTime = performance.now();
+  
+  console.log('A* completed in', (endTime - startTime).toFixed(2), 'ms');
+  console.log('A* result:', result);
+  
+  if (!result) {
+    const msg = '❌ Không tìm thấy đường đi! Hai điểm này không kết nối với nhau. Hãy chọn 2 điểm khác.';
+    updateStatus(msg);
+    clearRoute();
+    alert(msg);
+    return;
+  }
+  
+  currentRoute = result;
+  
+  console.log('=== KẾT QUẢ TÌM ĐƯỢC ===');
+  console.log('Path nodes:', result.path.length);
+  console.log('Path edges:', result.edges.length);
+  console.log('Total distance:', result.distance.toFixed(2), 'meters');
+  
+  renderRoute(result.path, result.edges);
+  
+  const distance = formatDistance(result.distance);
+  const duration = formatDuration(result.distance / 8.33);
+  const msg = `✅ Tìm thấy đường đi: ${distance}, qua ${result.path.length} điểm, thời gian ước tính ${duration}`;
+  updateStatus(msg);
+  
+  // Hiển thị thông báo thành công
+  setTimeout(() => {
+    alert(`🎉 Đã tìm thấy đường đi!\n\n📍 Từ node ${startNode.properties.osmid}\n📍 Đến node ${endNode.properties.osmid}\n\n📏 Khoảng cách: ${distance}\n⏱️ Thời gian: ${duration}\n🔢 Số điểm đi qua: ${result.path.length}`);
+  }, 100);
+  
+  console.log('=== HOÀN THÀNH ===');
+}
+
+// Cập nhật UI
+function updateUI() {
+  const badge = document.getElementById('selectionBadge');
+  const text = document.getElementById('selectionText');
+  
+  if (selectedNodes.length === 0) {
+    badge.textContent = 'Chưa chọn điểm';
+    badge.style.background = 'linear-gradient(135deg, #ff585d, #ffa26b)';
+    text.textContent = 'Chọn 2 điểm trên bản đồ để tìm đường.';
+  } else if (selectedNodes.length === 1) {
+    badge.textContent = '1/2 điểm';
+    badge.style.background = 'linear-gradient(135deg, #ff585d, #ffa26b)';
+    text.textContent = `Đã chọn node ${selectedNodes[0].properties.osmid}. Chọn điểm thứ 2.`;
+  } else {
+    badge.textContent = '2/2 điểm';
+    badge.style.background = 'linear-gradient(135deg, #4ade80, #22c55e)';
+    text.textContent = `Đã chọn node ${selectedNodes[0].properties.osmid} → ${selectedNodes[1].properties.osmid}`;
+  }
+}
+
+function updateStatus(message) {
+  document.getElementById('distanceText').textContent = message;
+}
+
+function resetSelection() {
+  console.log('Reset selection');
+  selectedNodes = [];
+  currentRoute = null;
+  clearRoute();
+  
+  // Vẽ lại nodes để bỏ highlight
+  renderNodes(nodesData, handleNodeClick);
+  
+  updateUI();
+  document.getElementById('distanceText').textContent = '';
+}
+
+function toggleRain() {
+  isRaining = !isRaining;
+  document.getElementById('toggleRainBtn').textContent = isRaining ? 'Tắt trời mưa' : 'Bật trời mưa';
+  document.getElementById('rainStatus').textContent = isRaining ? 'Đang mưa - ưu tiên tránh ngập' : 'Trời khô ráo';
+  reloadEdgesWithConditions();
+}
+
+function toggleTraffic() {
+  isTrafficJam = !isTrafficJam;
+  document.getElementById('toggleJamBtn').textContent = isTrafficJam ? 'Tắt đường tắc' : 'Bật đường tắc';
+  document.getElementById('jamStatus').textContent = isTrafficJam ? 'Đang ưu tiên tránh tắc' : 'Không kẹt xe';
+  reloadEdgesWithConditions();
+}
+
+function reloadEdgesWithConditions() {
+  edgesData.forEach(edge => {
+    let traffic = edge.properties.traffic || 0;
+    let flooded = edge.properties.flooded || false;
+    
+    if (isRaining && flooded) {
+      edge.properties.cost_factor = (1 + traffic) * 2.0;
+    } else {
+      edge.properties.cost_factor = 1 + traffic;
+    }
+    
+    if (isTrafficJam && traffic >= 0.6) {
+      edge.properties.cost_factor *= 1.5;
+    }
+  });
+  
+  graphData = buildGraph(nodesData, edgesData);
+  renderEdges(edgesData);
+  
+  if (selectedNodes.length === 2) {
+    findRoute();
+  }
+}
+
+// Khởi động ứng dụng
+async function startApp() {
+  try {
+    updateStatus('⏳ Đang khởi động...');
+    console.log('=== KHỞI ĐỘNG ỨNG DỤNG ===');
+    
+    // Load Leaflet
+    await loadLeaflet();
+    console.log('✓ Leaflet đã được tải');
+    
+    // Đợi Leaflet load xong
+    if (typeof L === 'undefined') {
+      throw new Error('Leaflet không được tải');
+    }
+    
+    // Init map
+    initMap();
+    console.log('✓ Map đã khởi tạo:', map ? 'OK' : 'FAILED');
+    
+    // Load data
+    await loadData();
+    console.log('✓ Data đã load:', {
+      nodes: nodesData?.length,
+      edges: edgesData?.length,
+      graph: graphData?.graph?.size
+    });
+    
+    // Render
+    renderEdges(edgesData);
+    renderNodes(nodesData, handleNodeClick);
+    
+    // Event listeners
+    document.getElementById('clearBtn').addEventListener('click', resetSelection);
+    document.getElementById('toggleRainBtn').addEventListener('click', toggleRain);
+    document.getElementById('toggleJamBtn').addEventListener('click', toggleTraffic);
+    
+    updateStatus('✅ Sẵn sàng! Chọn 2 điểm trên bản đồ để tìm đường bằng thuật toán A*.');
+    updateUI();
+    
+    console.log('✓✓✓ ỨNG DỤNG SẴN SÀNG ✓✓✓');
+    console.log('Click vào 2 marker màu đỏ để tìm đường');
+    
+  } catch (error) {
+    console.error('❌ LỖI KHỞI ĐỘNG:', error);
+    updateStatus('❌ Lỗi: ' + error.message);
+    alert('Lỗi khởi động ứng dụng: ' + error.message);
+  }
+}
+
+// Ensure DOM is loaded
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', startApp);
+} else {
+  startApp();
+}

@@ -1,0 +1,81 @@
+// Cấu hình chung
+
+// Nguồn CDN dự phòng cho Leaflet
+const leafletCssSources = [
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+  "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css"
+];
+
+const leafletJsSources = [
+  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+  "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"
+];
+
+// Giới hạn khu vực quận Hai Bà Trưng
+const districtBounds = {
+  sw: [20.985, 105.835],
+  ne: [21.040, 105.890]
+};
+
+// Khu vực mặt nước cần loại bỏ điểm tự sinh
+const waterBoxes = [
+  { minLat: 20.985, maxLat: 21.045, minLng: 105.865, maxLng: 105.905 },
+  { minLat: 21.002, maxLat: 21.012, minLng: 105.8395, maxLng: 105.8468 },
+  { minLat: 21.0168, maxLat: 21.0208, minLng: 105.8465, maxLng: 105.8498 },
+  { minLat: 20.9848, maxLat: 20.9908, minLng: 105.8560, maxLng: 105.8638 },
+  { minLat: 20.9915, maxLat: 20.9955, minLng: 105.8672, maxLng: 105.8745 }
+];
+
+// Polygon mô phỏng dải sông Hồng
+const waterPolygons = [
+  [
+    [21.045, 105.8830],
+    [21.045, 105.8725],
+    [21.035, 105.8715],
+    [21.020, 105.8710],
+    [21.010, 105.8705],
+    [20.999, 105.8695],
+    [20.985, 105.8685],
+    [20.985, 105.8895],
+    [20.999, 105.8885],
+    [21.010, 105.8875],
+    [21.020, 105.8865],
+    [21.035, 105.8850]
+  ]
+];
+
+// Timeout fetch
+const FETCH_TIMEOUT_MS = 10000;
+
+// Màu cho các loại đoạn đường
+const floodColors = { light: "#f97316", heavy: "#facc15" };
+const jamColor = "#a855f7";
+
+// Đoạn đường cấm
+const blockedSegments = [
+  { id: "S2", name: "Giải Phóng - Bạch Mai", endpoints: [[21.0007, 105.8426], [21.0083, 105.8479]], line: null, active: false },
+  { id: "S4", name: "Đại Cồ Việt - Lê Duẩn", endpoints: [[21.0140, 105.8445], [21.0089, 105.8488]], line: null, active: false },
+  { id: "S5", name: "Lê Thanh Nghị - Trần Đại Nghĩa", endpoints: [[21.0023, 105.8469], [21.0060, 105.8466]], line: null, active: false },
+  { id: "S6", name: "Bạch Mai - Lê Thanh Nghị", endpoints: [[21.0000, 105.8484], [21.0026, 105.8475]], line: null, active: false },
+  { id: "S7", name: "Nguyễn An Ninh - Giải Phóng", endpoints: [[20.9924, 105.8500], [20.9946, 105.8470]], line: null, active: false }
+];
+
+// Đoạn đường tắc
+const jamSegments = [
+  { id: "J1", name: "Kim Ngưu - Minh Khai", endpoints: [[21.0060, 105.8670], [21.0012, 105.8725]], severity: "jam", line: null, active: true },
+  { id: "J2", name: "Tam Trinh - Minh Khai", endpoints: [[20.9990, 105.8709], [20.9950, 105.8755]], severity: "jam", line: null, active: true },
+  { id: "J3", name: "Lò Đúc - Trần Khát Chân", endpoints: [[21.0176, 105.8611], [21.0122, 105.8602]], severity: "jam", line: null, active: true },
+  { id: "J4", name: "Phố Huế - Đại Cồ Việt", endpoints: [[21.0153, 105.8525], [21.0105, 105.8510]], severity: "jam", line: null, active: true },
+  { id: "J5", name: "Bạch Mai - Phố Huế", endpoints: [[21.0083, 105.8479], [21.0125, 105.8505]], severity: "jam", line: null, active: true }
+];
+
+// Đoạn đường ngập
+const floodSegments = [
+  { id: "F1", name: "Lạc Trung - Kim Ngưu", endpoints: [[21.0067, 105.8679], [21.0104, 105.8652]], severity: "light", line: null, active: true },
+  { id: "F2", name: "Đại La - Minh Khai", endpoints: [[21.0008, 105.8586], [21.0048, 105.8617]], severity: "heavy", line: null, active: true },
+  { id: "F3", name: "Phố Huế - Đoàn Trần Nghiệp", endpoints: [[21.0143, 105.8509], [21.0173, 105.8516]], severity: "light", line: null, active: true },
+  { id: "F4", name: "Lò Đúc - Nguyễn Công Trứ", endpoints: [[21.0169, 105.8578], [21.0188, 105.8605]], severity: "heavy", line: null, active: true },
+  { id: "F5", name: "Trương Định - Tân Mai", endpoints: [[20.9898, 105.8534], [20.9944, 105.8538]], severity: "light", line: null, active: true }
+];

@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bản đồ Hai Bà Trưng - Tìm đường</title>
+  <link rel="preconnect" href="https://unpkg.com" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="panel">
+    <!-- Tab Navigation -->
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="user">👤 Người dùng</button>
+      <button class="tab-btn" data-tab="admin">⚙️ Quản trị</button>
+    </div>
+
+    <!-- User Tab -->
+    <div class="tab-content active" id="user-tab">
+      <div class="pill">📍 Hai Bà Trưng, Hà Nội</div>
+      <h1>🗺️ Tìm Đường Thông Minh</h1>
+      <p>Sử dụng thuật toán A* để tìm đường đi ngắn nhất giữa 2 điểm</p>
+      
+      <div class="legend">
+        <div class="legend-row">
+          <span style="width: 10px; height: 10px; background: #4ade80; border-radius: 50%; border: 2px solid #fff;"></span>
+          <span>Điểm có thể chọn</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 10px; height: 10px; background: #22c55e; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 8px #22c55e;"></span>
+          <span>Điểm đã chọn</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #FFD700; box-shadow: 0 0 8px #FFD700;"></span>
+          <span>Đường đi tối ưu</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #dc2626;"></span>
+          <span>🚫 Cấm</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #ef4444;"></span>
+          <span>🔴 Tắc nặng</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #f97316;"></span>
+          <span>🟠 Tắc vừa</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #fbbf24;"></span>
+          <span>🟡 Tắc nhẹ</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #8b5cf6; border-style: dashed;"></span>
+          <span>💧 Ngập</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #92400e;"></span>
+          <span>🌊 Ngập + Tắc</span>
+        </div>
+      </div>
+      
+      <div class="status">
+        <div class="badge" id="selectionBadge">⭕ 0/2 điểm</div>
+        <p id="selectionText">Click vào bất kỳ điểm xanh nào trên bản đồ để bắt đầu</p>
+        <p id="distanceText"></p>
+      </div>
+      
+      <button id="clearBtn" type="button">🔄 Làm mới lựa chọn</button>
+    </div>
+
+    <!-- Admin Tab -->
+    <div class="tab-content" id="admin-tab">
+      <h2>⚙️ Điều Khiển Nâng Cao</h2>
+      <p class="small-text">Mô phỏng các điều kiện giao thông thực tế</p>
+      
+      <!-- Đường lụt -->
+      <div class="admin-section">
+        <h3>💧 Ngập Lụt</h3>
+        <div class="control-row">
+          <button id="toggleFloodBtn" type="button">🌧️ Kích hoạt</button>
+          <span class="pill" id="floodStatus">❌ Tắt</span>
+        </div>
+        <p class="info-text">📊 Tăng chi phí x3 cho đường ngập</p>
+        <div id="floodInfo" class="info-box"></div>
+      </div>
+
+      <!-- Đường cấm -->
+      <div class="admin-section">
+        <h3>🚫 Đường Cấm</h3>
+        <div class="control-row">
+          <button id="toggleBanBtn" type="button">🚫 Tiếp tục cấm</button>
+          <button id="finishBanBtn" type="button" style="display:none;">✅ Cấm xong</button>
+          <span class="pill" id="banStatus">❌ Tắt</span>
+        </div>
+        <p class="info-text">👆 Click đường trên bản đồ để cấm</p>
+        <p class="info-text">⛔ Tuyệt đối không đi qua</p>
+        <p class="info-text">✅ Nhấn "Cấm xong" để khóa, "Tiếp tục cấm" để bật lại</p>
+        <div id="banInfo" class="info-box"></div>
+      </div>
+
+      <!-- Đường tắc -->
+      <div class="admin-section">
+        <h3>🚗 Tắc Đường</h3>
+        <div class="control-row">
+          <button id="toggleJamBtn" type="button">🚦 Kích hoạt</button>
+          <span class="pill" id="jamStatus">❌ Tắt</span>
+        </div>
+        <p class="info-text">🔄 Tự động tìm đường vòng</p>
+        <div id="jamInfo" class="info-box"></div>
+      </div>
+
+      <button id="resetAllBtn" type="button">🔄 Reset Tất Cả</button>
+      
+      <!-- Top Roads -->
+      <div class="admin-section">
+        <h3>🏆 Top 10 Đường Lớn</h3>
+        <button id="showTopRoadsBtn" type="button">📊 Xem danh sách</button>
+        <button id="clearHighlightBtn" type="button" style="display:none;">✖️ Đóng</button>
+        <div id="topRoadsList" class="info-box" style="max-height: 300px; overflow-y: auto;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="map"></div>
+
+  <script src="config.js"></script>
+  <script src="utils.js"></script>
+  <script src="astar.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
