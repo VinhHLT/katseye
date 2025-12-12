@@ -101,8 +101,15 @@ import math
 
 # ===== Đọc dữ liệu =====
 edges_file = Path("edges_simplified.geojson")
+nodes_file = Path("nodes_simplified.geojson")
+
 if not edges_file.exists():
     print("❌ Không tìm thấy edges_simplified.geojson")
+    print("   Hãy chạy init_conditions.py trước")
+    exit(1)
+
+if not nodes_file.exists():
+    print("❌ Không tìm thấy nodes_simplified.geojson")
     print("   Hãy chạy init_conditions.py trước")
     exit(1)
 
@@ -110,13 +117,21 @@ print(f"⏳ Đang đọc {edges_file}...")
 with open(edges_file, 'r', encoding='utf-8') as f:
     edges_data = json.load(f)
 
+print(f"⏳ Đang đọc {nodes_file}...")
+with open(nodes_file, 'r', encoding='utf-8') as f:
+    nodes_data = json.load(f)
+
 print(f"✅ Đã tải {len(edges_data['features'])} edges")
+print(f"✅ Đã tải {len(nodes_data['features'])} nodes")
 
 # ===== Biến toàn cục =====
 time_of_day = "thấp"  # cao / thấp
 weather = "khô"       # mưa / khô
 modified = False
-edge_artists = {}  # key: feature_index, value: list of Line2D objects
+edge_artists = {}  #key: feature_index, value: list of Line2D objects
+find_route_mode = False  # chế độ tìm đường
+selected_nodes = []  # lưu các node được chọn
+node_markers = []  # markers cho các node được chọn
 
 # ===== Hàm hỗ trợ =====
 def geom_to_lines(geom_dict):
@@ -216,7 +231,7 @@ def redraw_all_edges():
         lines = geom_to_lines(geom)
         
         color = get_edge_color(props)
-        artists = []
+        artists = [] 
         
         for xs, ys in lines:
             line, = ax.plot(xs, ys, color=color, linewidth=2, zorder=1, picker=5)
@@ -261,6 +276,26 @@ def find_clicked_edge(event):
     if min_dist < 0.0005:
         return clicked_idx
     return None
+
+def find_nearest_nodes(click_x, click_y, k=2):
+    """
+    Tìm k nodes gần nhất tại vị trí (click_x, click_y)
+    Trả về: [(distance, node_idx, node_feature), ...]
+    """
+    click_point = Point(click_x, click_y)
+    distances = []
+    
+    for idx, node_feature in enumerate(nodes_data['features']):
+        geom = node_feature['geometry']
+        node_coords = geom['coordinates']  # [lon, lat]
+        node_point = Point(node_coords[0], node_coords[1])
+        
+        dist = click_point.distance(node_point)
+        distances.append((dist, idx, node_feature))
+    
+    # Sắp xếp và lấy k node gần nhất
+    distances.sort(key=lambda x: x[0])
+    return distances[:k]
 
 # ===== Callbacks =====
 def on_time_change(label):

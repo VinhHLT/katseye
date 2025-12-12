@@ -31,41 +31,37 @@
           <span>Điểm đã chọn</span>
         </div>
         <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #FFD700; box-shadow: 0 0 8px #FFD700;"></span>
+          <span style="width: 20px; height: 3px; background: #00d4ff; box-shadow: 0 0 8px #00d4ff;"></span>
           <span>Đường đi tối ưu</span>
         </div>
         <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #dc2626;"></span>
+          <span style="width: 20px; height: 3px; background: #ff6b6b;"></span>
           <span>🚫 Cấm</span>
         </div>
         <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #ef4444;"></span>
-          <span>🔴 Tắc nặng</span>
-        </div>
-        <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #f97316;"></span>
-          <span>🟠 Tắc vừa</span>
-        </div>
-        <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #fbbf24;"></span>
+          <span style="width: 20px; height: 3px; background: #ffd966;"></span>
           <span>🟡 Tắc nhẹ</span>
         </div>
         <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #8b5cf6; border-style: dashed;"></span>
+          <span style="width: 20px; height: 3px; background: #ffb366;"></span>
+          <span>🟠 Tắc nặng</span>
+        </div>
+        <div class="legend-row">
+          <span style="width: 20px; height: 3px; background: #a8d8ff; border-style: dashed;"></span>
           <span>💧 Ngập</span>
         </div>
         <div class="legend-row">
-          <span style="width: 20px; height: 3px; background: #92400e;"></span>
+          <span style="width: 20px; height: 3px; background: #ff9999;"></span>
           <span>🌊 Ngập + Tắc</span>
         </div>
       </div>
       
       <div class="status">
         <div class="badge" id="selectionBadge">⭕ 0/2 điểm</div>
-        <p id="selectionText">Click vào bất kỳ điểm xanh nào trên bản đồ để bắt đầu</p>
+        <p id="selectionText">Click 2 vị trí bất kỳ trên bản đồ để tìm đường tự động</p>
         <p id="distanceText"></p>
       </div>
-      
+
       <button id="clearBtn" type="button">🔄 Làm mới lựa chọn</button>
     </div>
 
@@ -123,6 +119,20 @@
   </div>
 
   <div id="map"></div>
+
+  <!-- Floating Info Badge -->
+  <div class="floating-info" id="floatingInfo">
+    <div class="floating-info-title">📊 Kết quả tìm đường</div>
+    <div class="floating-info-row">
+      📏 Khoảng cách: <span class="floating-info-value" id="infoDistance">-</span>
+    </div>
+    <div class="floating-info-row">
+      ⏱️ Thời gian: <span class="floating-info-value" id="infoTime">-</span>
+    </div>
+    <div class="floating-info-row">
+      🚗 Tốc độ TB: <span class="floating-info-value" id="infoSpeed">-</span>
+    </div>
+  </div>
 
   <script src="config.js"></script>
   <script src="utils.js"></script>

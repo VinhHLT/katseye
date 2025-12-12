@@ -1,7 +1,7 @@
 ﻿// Cấu hình ứng dụng
 const CONFIG = {
-  NODES_FILE: 'prop/nodes_simplified.geojson',
-  EDGES_FILE: 'prop/edges_dynamic.geojson',
+  NODES_FILE: 'prop/prop2/nodes_simplified.geojson',
+  EDGES_FILE: 'prop/prop2/edges_simplified.geojson',
   MAP_CENTER: [21.0065, 105.857],
   MAP_ZOOM: 14,
   DISTRICT_BOUNDS: {
@@ -10,15 +10,15 @@ const CONFIG = {
   },
   FETCH_TIMEOUT: 10000,
   COLORS: {
-    normal: '#3b82f6',
-    oneway: '#22c55e',
-    trafficHeavy: '#ef4444',    // Đỏ - Tắc nặng (≥0.7)
-    trafficMedium: '#f97316',   // Cam đậm - Tắc vừa (0.4-0.7)
-    trafficLight: '#fbbf24',    // Vàng - Tắc nhẹ (0.3-0.4)
-    flooded: '#8b5cf6',         // Tím - Ngập
-    floodedAndJam: '#92400e',   // Nâu đậm - Ngập + Tắc
-    banned: '#dc2626',          // Đỏ đậm - Cấm
-    route: '#FFD700',
+    normal: '#b0deff',          // Xanh biển sáng pastel
+    oneway: '#b0deff',
+    trafficLight: '#ffd966',    // Vàng pastel - Tắc nhẹ (0.3-0.4)
+    trafficMedium: '#ffb366',   // Cam pastel - Tắc vừa (0.4-0.7)
+    trafficHeavy: '#ffb366',    // Cam pastel - Tắc nặng (≥0.7)
+    flooded: '#a8d8ff',         // Xanh nhạt - Ngập
+    floodedAndJam: '#ff9999',   // Đỏ nhạt - Ngập + Tắc
+    banned: '#ff6b6b',          // Đỏ pastel - Cấm
+    route: '#00d4ff',           // Xanh biển neon - Đường tối ưu (Astar)
     selected: '#4ade80'
   },
   MARKER_ICONS: {

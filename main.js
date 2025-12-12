@@ -6,8 +6,14 @@ let isFloodEnabled = false;
 let isBanEnabled = false; // đang ở chế độ cấm (cho phép click)
 let isJamEnabled = false;
 let isPeakHour = false; // giờ cao điểm (true) hay thấp điểm (false)
-let map, markersLayer, edgesLayer, routeLayer, warningsLayer, highlightLayer;
+let map, markersLayer, nodesLayer, edgesLayer, routeLayer, warningsLayer, highlightLayer;
+let currentTab = 'user';
 let nodesData, edgesData, graphData;
+
+// Chế độ click tự động tìm đường (MẶC ĐỊNH BẬT)
+let isAutoRouteMode = true;
+let autoClickCount = 0;
+let autoClickMarkers = [];
 
 // Load Leaflet
 async function loadLeaflet() {
@@ -70,9 +76,13 @@ function initMap() {
   
   edgesLayer = L.layerGroup().addTo(map);
   markersLayer = L.layerGroup().addTo(map);
+  nodesLayer = L.layerGroup().addTo(map);
   routeLayer = L.layerGroup().addTo(map);
   warningsLayer = L.layerGroup().addTo(map);
   highlightLayer = L.layerGroup().addTo(map);
+  
+  // Thêm click handler cho chế độ tự động
+  map.on('click', handleAutoRouteClick);
   
   console.log('✓ Bản đồ đã khởi tạo');
 }
@@ -191,7 +201,13 @@ function renderEdges(edges, showNormalEdges = false, enableBanClick = false) {
 
 // Vẽ nodes - hiển thị toàn bộ để chọn (~700 nodes)
 function renderNodes(nodes, onNodeClick) {
-  markersLayer.clearLayers();
+  // Chỉ hiển thị node khi đang ở tab admin và không trong chế độ cấm
+  if (currentTab !== 'admin') {
+    nodesLayer.clearLayers();
+    return;
+  }
+
+  nodesLayer.clearLayers();
 
   // Khi đang ở chế độ cấm đường, không vẽ node để tránh click nhầm
   if (isBanEnabled) {
@@ -211,7 +227,7 @@ function renderNodes(nodes, onNodeClick) {
     const coords = [node.properties.lat, node.properties.lon];
     const marker = L.marker(coords, { icon: selectedIcon });
     marker.bindPopup(`<strong>✓ Đã chọn</strong><br>Node ${node.properties.osmid}`);
-    markersLayer.addLayer(marker);
+    nodesLayer.addLayer(marker);
   });
   
   // Thêm markers để có thể click chọn (hiển thị toàn bộ)
@@ -231,7 +247,7 @@ function renderNodes(nodes, onNodeClick) {
       console.log('Clicked node:', node.properties.osmid);
       if (onNodeClick) onNodeClick(node); 
     });
-    markersLayer.addLayer(marker);
+    nodesLayer.addLayer(marker);
   });
 
   console.log(`✓ Hiển thị ${selectedNodes.length} điểm đã chọn + ${nodes.length} điểm có thể chọn`);
@@ -260,9 +276,9 @@ function renderRoute(pathNodes, pathEdges) {
         return [coord[1], coord[0]];
       });
       
-      // Tạo polyline với màu vàng và hiệu ứng lấp lánh
+      // Tạo polyline với màu xanh biển và hiệu ứng lấp lánh
       const polyline = L.polyline(coords, { 
-        color: '#FFD700',
+        color: CONFIG.COLORS.route,
         weight: 7, 
         opacity: 1,
         className: 'route-line'
@@ -473,6 +489,18 @@ function findRoute() {
   
   console.log('=== HOÀN THÀNH ===');
   console.log(`Travel time: ${totalTime.toFixed(1)} phút (avg ${avgSpeed.toFixed(1)} km/h)`);
+  
+  // Nếu đang ở chế độ tự động, reset để click tiếp
+  if (isAutoRouteMode) {
+    console.log('🔄 Reset auto-route mode cho lần tìm tiếp theo');
+    // Xóa markers cũ
+    autoClickMarkers.forEach(m => {
+      try { markersLayer.removeLayer(m); } catch(e) {}
+    });
+    autoClickMarkers = [];
+    selectedNodes = [];
+    autoClickCount = 0;
+  }
 }
 
 // Cập nhật UI
@@ -503,6 +531,30 @@ function updateStatus(message) {
   elem.style.whiteSpace = 'pre-line';
   elem.style.lineHeight = '1.6';
   elem.style.color = message.includes('✅') ? '#4ade80' : (message.includes('⚠️') ? '#fbbf24' : '#9fb0c6');
+  
+  // Cập nhật floating info nếu là thông tin đường
+  if (message.includes('📏')) {
+    const floatingInfo = document.getElementById('floatingInfo');
+    floatingInfo.classList.add('active');
+    
+    // Parse thông tin từ message
+    const distMatch = message.match(/📏 Khoảng cách: ([^\n]+)/);
+    const timeMatch = message.match(/⏱️ Thời gian: ([^\n]+)/);
+    const speedMatch = message.match(/km\/h\)/);
+    
+    if (distMatch) document.getElementById('infoDistance').textContent = distMatch[1];
+    if (timeMatch) {
+      const timeText = timeMatch[1].split('(')[0].trim();
+      document.getElementById('infoTime').textContent = timeText;
+    }
+    if (message.match(/(\d+\.?\d*) km\/h/)) {
+      const speed = message.match(/(\d+\.?\d*) km\/h/)[1];
+      document.getElementById('infoSpeed').textContent = speed + ' km/h';
+    }
+  } else {
+    // Ẩn floating info nếu không phải thông tin đường
+    document.getElementById('floatingInfo').classList.remove('active');
+  }
 }
 
 function resetSelection() {
@@ -510,8 +562,12 @@ function resetSelection() {
   selectedNodes = [];
   currentRoute = null;
   clearRoute();
+  autoClickMarkers = [];
+  autoClickCount = 0;
+  highlightLayer.clearLayers();
   renderNodes(nodesData, handleNodeClick);
   updateUI();
+  updateFloatingBadgeStep(0);
   document.getElementById('distanceText').textContent = '';
 }
 
@@ -577,7 +633,7 @@ function startBanMode() {
   info.textContent = `🚫 ${bannedCount} đoạn cấm | Click đường trên bản đồ | Không thể đi qua`;
   info.classList.add('active');
   renderEdges(edgesData, true, true); // hiển thị tất cả để click cấm
-  markersLayer.clearLayers(); // ẩn node để tránh click chọn điểm
+  nodesLayer.clearLayers(); // ẩn node để tránh click chọn điểm
   recalculateGraph();
 }
 
@@ -609,93 +665,78 @@ function toggleJam() {
   const info = document.getElementById('jamInfo');
   
   if (!isJamEnabled) {
-    // Bật lần đầu: mặc định bắt đầu ở cao điểm
+    // --- BẬT CHẾ ĐỘ GIỜ CAO ĐIỂM ---
     isJamEnabled = true;
     isPeakHour = true;
     
-    // Set traffic dựa trên highway từ OSM
-    let primaryCount = 0, residentialCount = 0, tertiaryCount = 0, linkCount = 0, otherCount = 0;
+    // Danh sách 19 tuyến đường cần làm tắc
+    const jamList = [
+      "Đường Đại Cồ Việt", 
+      "Đường Trần Khát Chân", 
+      "Phố Bạch Mai", 
+      "Phố Huế", 
+      "Phố Bà Triệu", 
+      "Đường Lê Duẩn", 
+      "Phố Khâm Thiên", 
+      "Phố Lò Đúc", 
+      "Phố Phạm Đình Hổ", 
+      "Phố Hoà Mã", 
+      "Phố Trần Hưng Đạo", 
+      "Phố Lê Thánh Tông", 
+      "Phố Tăng Bạt Hổ",
+      "Phố Đoàn Trần Nghiệp", 
+      "Phố Thái Phiên", 
+      "Phố Nguyễn Công Trứ", 
+      "Phố Nguyễn Đình Chiểu", 
+      "Phố Trần Nhân Tông", 
+      "Phố Nguyễn Du"
+    ];
+
+    // Dùng Set để lưu tên các đường đã tìm thấy (tự động loại bỏ trùng lặp)
+    const uniqueJammedStreets = new Set();
     
     edgesData.forEach(edge => {
-      const hw = edge.properties.highway || 'unknown';
-      const lanes = parseInt(edge.properties.lanes) || 1;
-      let baseTraffic = 0;
+      const edgeName = String(edge.properties.name || "");
       
-      if (hw === 'primary' || hw === 'secondary') {
-        baseTraffic = 0.8; // Đường chính - tắc nặng
-        primaryCount++;
-      } else if (hw === 'primary_link' || hw === 'secondary_link') {
-        baseTraffic = 0.6; // Nhánh rẽ chính
-        linkCount++;
-      } else if (hw === 'tertiary' || hw === 'tertiary_link') {
-        baseTraffic = 0.4; // Đường cấp 3
-        tertiaryCount++;
-      } else if (hw === 'residential') {
-        baseTraffic = 0.3; // Dân cư - tắc nhẹ
-        residentialCount++;
+      // Tìm xem tên đoạn đường này có khớp với tên nào trong danh sách không
+      const matchedStreet = jamList.find(target => edgeName.includes(target));
+
+      if (matchedStreet) {
+        // 1. Vẫn tô đỏ đoạn đường này
+        edge.properties.traffic = 0.9; 
+        
+        // 2. Thêm tên đường vào danh sách duy nhất
+        uniqueJammedStreets.add(matchedStreet);
       } else {
-        baseTraffic = 0.2; // Khác
-        otherCount++;
+        edge.properties.traffic = 0.1; 
       }
-      
-      // Giảm traffic cho đường nhiều làn: 3+ làn giảm 30%, 2 làn giảm 15%
-      const lanesFactor = (lanes >= 3) ? 0.7 : (lanes >= 2) ? 0.85 : 1.0;
-      edge.properties.traffic = Math.max(0.1, baseTraffic * lanesFactor);
     });
     
-    console.log(`Phân loại highway: primary/secondary=${primaryCount}, link=${linkCount}, tertiary=${tertiaryCount}, residential=${residentialCount}, other=${otherCount}`);
+    // Đếm số lượng đường duy nhất (sẽ ra khoảng 19)
+    const count = uniqueJammedStreets.size;
     
-    const jamCount = edgesData.filter(e => e.properties.traffic >= 0.6).length;
-    console.log(`✅ Cao điểm: Set traffic cho ${edgesData.length} edges`);
-    console.log(`Sample traffic: ${edgesData[0]?.properties.traffic}, ${edgesData[1]?.properties.traffic}`);
-    console.log(`Jam count (≥0.6): ${jamCount}`);
+    console.log(`✅ Đã bật Cao Điểm. Tìm thấy ${count} tuyến đường bị tắc.`);
     
-    btn.textContent = '🔄 Đổi giờ';
+    btn.textContent = '🔄 Tắt Tắc Đường';
     status.textContent = '✅ Cao điểm';
-    status.style.background = 'rgba(251, 191, 36, 0.25)';
+    status.style.background = 'rgba(239, 68, 68, 0.25)';
     status.style.color = '#f59e0b';
     status.style.fontWeight = '700';
-    info.textContent = `🚗 ${jamCount} đoạn tắc | Cao điểm | Tự động tìm đường vòng`;
+    
+    // HIỂN THỊ SỐ LƯỢNG ĐƯỜNG (Thay vì số đoạn)
+    info.textContent = `🔥 Tắc ${count} tuyến phố chính`;
     info.classList.add('active');
     
-    // ⚠️ QUAN TRỌNG: Render lại đường để hiển thị màu mới!
-    console.log('🎨 Rendering edges...');
+    // Vẽ lại bản đồ
     renderEdges(edgesData, isBanEnabled, isBanEnabled);
-    console.log('✓ Edges rendered');
-  } else if (isPeakHour) {
-    // Đang cao điểm → chuyển sang thấp điểm
-    isPeakHour = false;
-    
-    edgesData.forEach(edge => {
-      const hw = edge.properties.highway || 'unknown';
-      
-      if (hw === 'primary' || hw === 'secondary') {
-        edge.properties.traffic = 0.3; // đường chính - ít tắc
-      } else if (hw === 'primary_link' || hw === 'secondary_link') {
-        edge.properties.traffic = 0.2; // nhánh rẽ
-      } else {
-        edge.properties.traffic = 0.1; // còn lại - rất ít tắc
-      }
-    });
-    
-    const jamCount = edgesData.filter(e => e.properties.traffic >= 0.6).length;
-    btn.textContent = '🔄 Đổi giờ';
-    status.textContent = '✅ Thấp điểm';
-    status.style.background = 'rgba(34, 197, 94, 0.25)';
-    status.style.color = '#22c55e';
-    status.style.fontWeight = '700';
-    info.textContent = `🚗 ${jamCount} đoạn tắc | Thấp điểm | Tự động tìm đường vòng`;
-    info.classList.add('active');
-    
-    // ⚠️ QUAN TRỌNG: Render lại đường để hiển thị màu mới!
-    renderEdges(edgesData, isBanEnabled, isBanEnabled);
+
   } else {
-    // Đang thấp điểm → tắt hẳn
+    // --- TẮT CHẾ ĐỘ ---
     isJamEnabled = false;
     isPeakHour = false;
     
     edgesData.forEach(edge => {
-      edge.properties.traffic = 0;
+      edge.properties.traffic = 0.1; 
     });
     
     btn.textContent = '🚦 Kích hoạt';
@@ -705,7 +746,6 @@ function toggleJam() {
     status.style.fontWeight = '400';
     info.classList.remove('active');
     
-    // ⚠️ QUAN TRỌNG: Render lại đường để ẩn màu tắc!
     renderEdges(edgesData, isBanEnabled, isBanEnabled);
   }
   
@@ -889,7 +929,187 @@ function resetAllConditions() {
   document.getElementById('jamInfo').classList.remove('active');
   document.getElementById('jamInfo').textContent = '';
   
+  // Reset chế độ tự động tìm đường
+  isAutoRouteMode = false;
+  autoClickCount = 0;
+  autoClickMarkers.forEach(m => {
+    try { markersLayer.removeLayer(m); } catch(e) {}
+  });
+  autoClickMarkers = [];
+  selectedNodes = [];
+  
   recalculateGraph();
+}
+
+// ===== TỰ ĐỘNG TÌM ĐƯỜNG =====
+
+/**
+ * Tìm node gần nhất từ vị trí click
+ */
+function findNearestNode(clickLon, clickLat) {
+  let minDist = Infinity;
+  let nearestNode = null;
+  
+  nodesData.forEach((node) => {
+    const coords = node.geometry.coordinates;
+    const lon = coords[0];
+    const lat = coords[1];
+    
+    // Khoảng cách Euclidean
+    const dist = Math.sqrt(
+      Math.pow(lon - clickLon, 2) + 
+      Math.pow(lat - clickLat, 2)
+    );
+    
+    if (dist < minDist) {
+      minDist = dist;
+      nearestNode = node;
+    }
+  });
+  
+  return { node: nearestNode, distance: minDist };
+}
+
+/**
+ * Bật/tắt chế độ tự động tìm đường
+ * (Không cần giao diện vì auto-route là mặc định)
+ */
+function toggleAutoRouteMode() {
+  isAutoRouteMode = !isAutoRouteMode;
+  
+  if (isAutoRouteMode) {
+    // Reset
+    autoClickCount = 0;
+    selectedNodes = [];
+    autoClickMarkers.forEach(m => {
+      try { markersLayer.removeLayer(m); } catch(e) {}
+    });
+    autoClickMarkers = [];
+    clearRoute();
+    
+    console.log('🎯 CHẾ ĐỘ TỰ ĐỘNG TÌM ĐƯỜNG: BẬT');
+  } else {
+    // Xóa markers
+    autoClickMarkers.forEach(m => {
+      try { markersLayer.removeLayer(m); } catch(e) {}
+    });
+    autoClickMarkers = [];
+    autoClickCount = 0;
+    selectedNodes = [];
+    clearRoute();
+    
+    console.log('🎯 CHẾ ĐỘ TỰ ĐỘNG TÌM ĐƯỜNG: TẮT');
+  }
+}
+
+// Auto-route mode luôn chạy ở background (không cần UI)
+
+/**
+ * Xử lý click khi ở chế độ tự động
+ * Hiển thị marker ở vị trí click chính xác, nhưng dùng node gần nhất để tính A*
+ */
+function handleAutoRouteClick(e) {
+  if (!isAutoRouteMode) return;
+  
+  const { lat: clickLat, lng: clickLon } = e.latlng;
+  
+  console.log(`\n🎯 Click ${autoClickCount + 1}: (${clickLon.toFixed(6)}, ${clickLat.toFixed(6)})`);
+  
+  // Tìm node gần nhất (dùng cho A*)
+  const result = findNearestNode(clickLon, clickLat);
+  
+  if (!result.node) {
+    console.error('❌ Không tìm thấy node');
+    return;
+  }
+  
+  const nearestNodeCoords = result.node.geometry.coordinates;
+  const osmid = result.node.properties.osmid;
+  const distanceMeters = (result.distance * 111).toFixed(0);
+  
+  console.log(`   ⭐ Node gần nhất: ID=${osmid}, Distance=${distanceMeters}m`);
+  
+  // ===== MARKER 1: Vị trí CLICK chính xác của người dùng (LỚN, RÕ) =====
+  const userClickMarker = L.circleMarker([clickLat, clickLon], {
+    radius: 12,
+    fillColor: autoClickCount === 0 ? '#22c55e' : '#ef4444',
+    color: '#FFFFFF',
+    weight: 3,
+    opacity: 1,
+    fillOpacity: 1,
+    zIndexOffset: 1000
+  }).addTo(markersLayer);
+  
+  userClickMarker.bindPopup(`
+    <strong>${autoClickCount === 0 ? '🟢 Điểm đầu' : '🔴 Điểm cuối'}</strong><br/>
+    <b>Vị trí click của bạn</b><br/>
+    Lat: ${clickLat.toFixed(6)}<br/>
+    Lon: ${clickLon.toFixed(6)}
+  `);
+  
+  // ===== MARKER 2: Node gần nhất (NHỎ, ĐỖI NÉT) - để chỉ node dùng cho A* =====
+  const nearestNodeMarker = L.circleMarker([nearestNodeCoords[1], nearestNodeCoords[0]], {
+    radius: 6,
+    fillColor: autoClickCount === 0 ? '#22c55e' : '#ef4444',
+    color: '#FFFFFF',
+    weight: 2,
+    opacity: 0.8,
+    fillOpacity: 0.6,
+    dashArray: '4, 2',
+    zIndexOffset: 999
+  }).addTo(markersLayer);
+  
+  nearestNodeMarker.bindPopup(`
+    <small><b>🔗 Node dùng cho A*</b><br/>
+    ID: ${osmid}<br/>
+    Cách ${distanceMeters}m</small>
+  `);
+  
+  // ===== VẼ ĐƯỜNG NỐI từ vị trí click đến node =====
+  const connectLine = L.polyline(
+    [[clickLat, clickLon], [nearestNodeCoords[1], nearestNodeCoords[0]]],
+    {
+      color: autoClickCount === 0 ? '#22c55e' : '#ef4444',
+      weight: 2,
+      opacity: 0.5,
+      dashArray: '4, 4',
+      zIndexOffset: 500
+    }
+  ).addTo(markersLayer);
+  
+  // Lưu markers để xóa sau
+  autoClickMarkers.push(userClickMarker);
+  autoClickMarkers.push(nearestNodeMarker);
+  autoClickMarkers.push(connectLine);
+  
+  // Lưu node gần nhất (dùng cho A*)
+  selectedNodes.push(result.node);
+  autoClickCount++;
+  
+  // TỰ ĐỘNG TÌM ĐƯỜNG khi đã chọn 2 điểm
+  if (autoClickCount === 2) {
+    console.log('🔍 Bắt đầu tìm đường...');
+    setTimeout(() => {
+      findRoute();
+    }, 500);
+  }
+}
+
+/**
+ * Cập nhật hiển thị step counter (1/2 hoặc 2/2) trên floating badge
+ */
+function updateFloatingBadgeStep(step) {
+  const floatingTitle = document.querySelector('.floating-info-title');
+  if (step === 0) {
+    floatingTitle.innerHTML = '📍 Chọn điểm (0/2)';
+    document.getElementById('floatingInfo').classList.remove('active');
+  } else if (step === 1) {
+    floatingTitle.innerHTML = '📍 Chọn điểm (1/2)';
+    document.getElementById('floatingInfo').classList.add('active');
+  } else if (step >= 2) {
+    floatingTitle.innerHTML = '📊 Kết quả tìm đường';
+    document.getElementById('floatingInfo').classList.add('active');
+  }
 }
 
 function recalculateGraph() {
@@ -962,7 +1182,7 @@ async function startApp() {
     document.getElementById('showTopRoadsBtn').addEventListener('click', showTopRoads);
     document.getElementById('clearHighlightBtn').addEventListener('click', clearHighlight);
     
-    updateStatus('✅ Sẵn sàng! Chọn 2 điểm để tìm đường bằng A*.');
+    updateStatus('✅ Sẵn sàng! Click 2 vị trí để tìm đường tự động.');
     updateUI();
     
     console.log('✓✓✓ SẴN SÀNG ✓✓✓');
@@ -982,6 +1202,7 @@ function setupTabs() {
   tabBtns.forEach(btn => {
     btn.addEventListener('click', () => {
       const targetTab = btn.dataset.tab;
+      currentTab = targetTab;
       
       // Remove active from all
       tabBtns.forEach(b => b.classList.remove('active'));
@@ -990,6 +1211,13 @@ function setupTabs() {
       // Add active to clicked
       btn.classList.add('active');
       document.getElementById(`${targetTab}-tab`).classList.add('active');
+
+      // Hiển thị/ẩn nodes tùy tab
+      if (targetTab === 'admin') {
+        renderNodes(nodesData, handleNodeClick);
+      } else {
+        nodesLayer.clearLayers();
+      }
     });
   });
 }

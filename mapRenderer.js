@@ -136,11 +136,11 @@ function renderRoute(pathNodes, pathEdges) {
   
   const { nodeMap } = getGraphData();
   
-  // Vẽ các edges trên đường đi với animation vàng lấp lánh
+  // Vẽ các edges trên đường đi với animation xanh biển lấp lánh
   pathEdges.forEach((edge, idx) => {
     const coords = edge.geometry.coordinates.map(c => [c[1], c[0]]);
     const polyline = L.polyline(coords, {
-      color: '#FFD700',
+      color: CONFIG.COLORS.route,
       weight: 7,
       opacity: 1,
       className: 'route-line'
